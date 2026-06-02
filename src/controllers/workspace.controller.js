@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import Workspace from '../models/Workspace.js';
 import User from '../models/User.js';
+import Task from '../models/Task.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/AppError.js';
 
@@ -111,6 +112,10 @@ export const removeMember = asyncHandler(async (req, res, next) => {
   const workspace = await Workspace.findById(req.params.id);
   if (!workspace) return next(new AppError('Workspace not found.', 404));
 
+  if (req.params.userId === req.user._id.toString()) {
+    return next(new AppError('You cannot remove yourself from the workspace.', 400));
+  }
+
   const memberIndex = workspace.members.findIndex(
     (m) => m.userId.toString() === req.params.userId
   );
@@ -119,7 +124,11 @@ export const removeMember = asyncHandler(async (req, res, next) => {
   workspace.members.splice(memberIndex, 1);
   await workspace.save();
 
-  await User.findByIdAndUpdate(req.params.userId, { workspaceId: null });
+  // Completely delete the user record from the database
+  await User.findByIdAndDelete(req.params.userId);
+
+  // Unassign any tasks assigned to this user
+  await Task.updateMany({ assigneeId: req.params.userId }, { assigneeId: null });
 
   res.status(200).json({ status: 'success', message: 'Member removed successfully.' });
 });
