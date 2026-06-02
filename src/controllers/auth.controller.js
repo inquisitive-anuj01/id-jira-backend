@@ -50,13 +50,14 @@ export const register = asyncHandler(async (req, res, next) => {
     workspaceData = { _id: workspace._id, name: workspace.name, inviteToken: workspace.inviteToken };
   }
 
-  // Auto-login: issue JWT cookie
+  // Auto-login: issue JWT cookie + body token
   const token = generateToken(user._id);
   setTokenCookie(res, token);
 
   res.status(201).json({
     status: 'success',
     data: {
+      token,
       user: {
         _id: user._id,
         name: user.name,
@@ -98,6 +99,7 @@ export const login = asyncHandler(async (req, res, next) => {
   res.status(200).json({
     status: 'success',
     data: {
+      token,
       user: {
         _id: user._id,
         name: user.name,
@@ -143,7 +145,7 @@ export const changePassword = asyncHandler(async (req, res, next) => {
   const token = generateToken(user._id);
   setTokenCookie(res, token);
 
-  res.status(200).json({ status: 'success', message: 'Password changed successfully.' });
+  res.status(200).json({ status: 'success', message: 'Password changed successfully.', data: { token } });
 });
 
 // POST /api/auth/join/:inviteToken — join workspace via invite link
@@ -197,6 +199,7 @@ export const joinWorkspace = asyncHandler(async (req, res, next) => {
     status: 'success',
     message: `You have joined workspace: ${workspace.name}`,
     data: {
+      token,
       user: { _id: user._id, name: user.name, email: user.email, role: user.role, workspaceId: workspace._id },
       workspace: { _id: workspace._id, name: workspace.name },
     },
