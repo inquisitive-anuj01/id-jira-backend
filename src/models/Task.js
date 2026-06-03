@@ -43,7 +43,6 @@ const taskSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
       default: 'todo',
     },
     subStatus: {

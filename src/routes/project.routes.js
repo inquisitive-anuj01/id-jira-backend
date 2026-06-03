@@ -5,6 +5,9 @@ import {
   getProject,
   updateProject,
   deleteProject,
+  addCustomStatus,
+  deleteCustomStatus,
+  reorderStatuses,
 } from '../controllers/project.controller.js';
 import { protect, restrictTo } from '../middlewares/auth.js';
 import { checkPermission } from '../middlewares/checkPermission.js';
@@ -19,4 +22,10 @@ router.get('/:id', getProject);
 router.patch('/:id', checkPermission('edit_project'), updateProject);
 router.delete('/:id', restrictTo('admin'), deleteProject);
 
+// Custom status routes
+router.post('/:id/statuses', checkPermission('edit_project'), addCustomStatus);
+router.patch('/:id/statuses/reorder', checkPermission('edit_project'), reorderStatuses);
+router.delete('/:id/statuses/:statusId', checkPermission('edit_project'), deleteCustomStatus);
+
 export default router;
+

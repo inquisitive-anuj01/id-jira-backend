@@ -1,5 +1,15 @@
 import mongoose from 'mongoose';
 
+const customStatusSchema = new mongoose.Schema(
+  {
+    id:    { type: String, required: true },   // slug, e.g. "qa_testing"
+    label: { type: String, required: true },
+    color: { type: String, default: '#6366f1' },
+    order: { type: Number, default: 99 },
+  },
+  { _id: false }
+);
+
 const projectSchema = new mongoose.Schema(
   {
     name: {
@@ -37,6 +47,15 @@ const projectSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       required: true,
+    },
+    // Project-specific custom statuses (beyond the 5 defaults)
+    customStatuses: {
+      type: [customStatusSchema],
+      default: [],
+    },
+    columnOrder: {
+      type: [String],
+      default: undefined,
     },
   },
   { timestamps: true }

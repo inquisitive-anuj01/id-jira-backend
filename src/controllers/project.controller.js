@@ -33,6 +33,7 @@ export const createProject = asyncHandler(async (req, res, next) => {
     icon: icon || name.charAt(0).toUpperCase(),
     members: members || [req.user._id],
     createdBy: req.user._id,
+    columnOrder: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
   });
 
   await logActivity({
@@ -103,3 +104,82 @@ export const deleteProject = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({ status: 'success', message: 'Project and all its tasks deleted.' });
 });
+
+// POST /api/projects/:id/statuses
+export const addCustomStatus = asyncHandler(async (req, res, next) => {
+  const { label, color } = req.body;
+  if (!label) return next(new AppError('Label is required.', 400));
+
+  const project = await Project.findById(req.params.id);
+  if (!project) return next(new AppError('Project not found.', 404));
+
+  // Create a URL-safe slug from the label
+  const id = label.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '');
+  if (!id) return next(new AppError('Invalid label — must contain letters or numbers.', 400));
+
+  // Prevent duplicate slugs
+  if (project.customStatuses.some(s => s.id === id)) {
+    return next(new AppError('A status with that name already exists.', 409));
+  }
+
+  const maxOrder = project.customStatuses.reduce((m, s) => Math.max(m, s.order), 4);
+  project.customStatuses.push({ id, label, color: color || '#6366f1', order: maxOrder + 1 });
+
+  if (!project.columnOrder || project.columnOrder.length === 0) {
+    project.columnOrder = ['backlog', 'todo', 'in_progress', 'in_review', 'done', ...project.customStatuses.filter(s => s.id !== id).map(s => s.id)];
+  }
+  if (!project.columnOrder.includes(id)) {
+    project.columnOrder.push(id);
+  }
+
+  await project.save();
+
+  res.status(201).json({ status: 'success', data: { project } });
+});
+
+// DELETE /api/projects/:id/statuses/:statusId
+export const deleteCustomStatus = asyncHandler(async (req, res, next) => {
+  const project = await Project.findById(req.params.id);
+  if (!project) return next(new AppError('Project not found.', 404));
+
+  const exists = project.customStatuses.some(s => s.id === req.params.statusId);
+  if (!exists) return next(new AppError('Custom status not found.', 404));
+
+  // Move any tasks in that status to backlog
+  await Task.updateMany(
+    { projectId: project._id, status: req.params.statusId },
+    { $set: { status: 'backlog' } }
+  );
+
+  project.customStatuses = project.customStatuses.filter(s => s.id !== req.params.statusId);
+  if (project.columnOrder) {
+    project.columnOrder = project.columnOrder.filter(cId => cId !== req.params.statusId);
+  }
+
+  await project.save();
+
+  res.status(200).json({ status: 'success', data: { project } });
+});
+
+// PATCH /api/projects/:id/statuses/reorder
+// Body: { orderedIds: ['todo', 'my_status', 'in_progress', ...] }
+export const reorderStatuses = asyncHandler(async (req, res, next) => {
+  const { orderedIds } = req.body;
+  if (!Array.isArray(orderedIds)) return next(new AppError('orderedIds must be an array.', 400));
+
+  const project = await Project.findById(req.params.id);
+  if (!project) return next(new AppError('Project not found.', 404));
+
+  project.columnOrder = orderedIds;
+
+  // Only reorder custom statuses that exist on this project
+  project.customStatuses = project.customStatuses.map(s => ({
+    ...s.toObject(),
+    order: orderedIds.indexOf(s.id) !== -1 ? orderedIds.indexOf(s.id) : s.order,
+  }));
+  project.customStatuses.sort((a, b) => a.order - b.order);
+  await project.save();
+
+  res.status(200).json({ status: 'success', data: { project } });
+});
+
