@@ -1,5 +1,6 @@
 import Comment from '../models/Comment.js';
 import Task from '../models/Task.js';
+import User from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/AppError.js';
 import { logActivity } from '../utils/activityLogger.js';
@@ -38,13 +39,55 @@ export const createComment = asyncHandler(async (req, res, next) => {
     'name email avatarUrl'
   );
 
+  // Extract @[Name] bracket-format mentions from comment body
+  // e.g. "Hey @[Jhon The Don] check this" → ["Jhon The Don"]
+  const mentionPattern = /@\[([^\]]+)\]/g;
+  const mentionMatches = [...body.matchAll(mentionPattern)].map(m => m[1].trim());
+
+  let mentionedUserIds = [];
+  if (mentionMatches.length > 0) {
+    // Find users whose names match any of the mentions (case-insensitive)
+    const mentionedUsers = await User.find({
+      workspaceId: task.workspaceId,
+      isActive: true,
+      name: { $in: mentionMatches.map(n => new RegExp(`^${n}$`, 'i')) },
+    }).select('_id');
+    mentionedUserIds = mentionedUsers.map(u => u._id);
+  }
+
+  // Notify: watchers + assignee + createdBy + mentioned users (deduplicated)
+  const notifySet = new Set([
+    ...(task.watchers || []).map(String),
+    task.assigneeId ? String(task.assigneeId) : null,
+    String(task.createdBy),
+    ...mentionedUserIds.map(String),
+  ].filter(Boolean));
+
+  const notifyUserIds = [...notifySet];
+
+  // For @mentioned users, send a special tagged notification
+  if (mentionedUserIds.length > 0) {
+    await logActivity({
+      taskId,
+      workspaceId: task.workspaceId,
+      actorId: req.user._id,
+      action: `mentioned users in a comment on task`,
+      metadata: { commentId: comment._id, mentionedUserIds },
+      notifyUserIds: mentionedUserIds,
+      notificationType: 'task_mention',
+      notificationMessage: `${req.user.name} mentioned you in a comment on "${task.title}"`,
+      notificationLink: `/tasks/${taskId}`,
+    });
+  }
+
   await logActivity({
     taskId,
     workspaceId: task.workspaceId,
     actorId: req.user._id,
     action: `commented on task`,
     metadata: { commentId: comment._id },
-    notifyUserIds: [...(task.watchers || []), task.assigneeId, task.createdBy].filter(Boolean),
+    // Notify only non-mentioned users here (mentioned ones already got their notification)
+    notifyUserIds: notifyUserIds.filter(id => !mentionedUserIds.map(String).includes(String(id))),
     notificationType: 'task_commented',
     notificationMessage: `${req.user.name} commented on "${task.title}"`,
     notificationLink: `/tasks/${taskId}`,

@@ -1,5 +1,6 @@
 import Task from '../models/Task.js';
 import User from '../models/User.js';
+import Workspace from '../models/Workspace.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/AppError.js';
 import { logActivity } from '../utils/activityLogger.js';
@@ -113,13 +114,22 @@ export const updateTask = asyncHandler(async (req, res, next) => {
   const task = await Task.findById(req.params.id);
   if (!task) return next(new AppError('Task not found.', 404));
 
-  // Employees can only edit their own tasks unless they have elevated permission
-  if (
-    req.user.role === 'employee' &&
-    task.createdBy.toString() !== req.user._id.toString() &&
-    task.assigneeId?.toString() !== req.user._id.toString()
-  ) {
-    return next(new AppError('You can only edit your own tasks.', 403));
+  const isAdminOrManager = req.user.role === 'admin' || req.user.role === 'manager';
+  const isCreator = task.createdBy.toString() === req.user._id.toString();
+  const isAssignee = task.assigneeId?.toString() === req.user._id.toString();
+
+  // For non-admin/manager roles, check workspace-level edit_task permission
+  if (!isAdminOrManager && !isCreator && !isAssignee) {
+    const workspaceId = task.workspaceId || req.body.workspaceId || req.query.workspaceId;
+    const workspace = workspaceId ? await Workspace.findById(workspaceId) : null;
+    const member = workspace?.members.find(
+      (m) => m.userId.toString() === req.user._id.toString()
+    );
+    const hasEditPermission = member?.permissions?.includes('edit_task');
+
+    if (!hasEditPermission) {
+      return next(new AppError('You do not have permission to edit this task.', 403));
+    }
   }
 
   const allowedFields = [
@@ -135,7 +145,7 @@ export const updateTask = asyncHandler(async (req, res, next) => {
       } else if (field === 'assigneeId' && task.assigneeId?.toString() !== req.body[field]) {
         changes.push(`reassigned task`);
       } else if (field === 'priority' && task.priority !== req.body[field]) {
-        changes.push(`priority changed to "${req.body[field]}"`);
+        changes.push(`priority changed from "${task.priority}" to "${req.body[field]}"`);
       }
       task[field] = req.body[field];
     }

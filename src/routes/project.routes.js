@@ -4,6 +4,7 @@ import {
   createProject,
   getProject,
   updateProject,
+  updateVisibility,
   deleteProject,
   addCustomStatus,
   deleteCustomStatus,
@@ -20,6 +21,7 @@ router.get('/', getProjects);
 router.post('/', checkPermission('create_project'), createProject);
 router.get('/:id', getProject);
 router.patch('/:id', checkPermission('edit_project'), updateProject);
+router.patch('/:id/visibility', restrictTo('admin', 'manager'), updateVisibility);
 router.delete('/:id', restrictTo('admin'), deleteProject);
 
 // Custom status routes
@@ -28,4 +30,3 @@ router.patch('/:id/statuses/reorder', checkPermission('edit_project'), reorderSt
 router.delete('/:id/statuses/:statusId', checkPermission('edit_project'), deleteCustomStatus);
 
 export default router;
-

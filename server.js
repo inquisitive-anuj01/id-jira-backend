@@ -4,9 +4,19 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
 
 import connectDB from './src/config/db.js';
 import errorHandler from './src/middlewares/errorHandler.js';
+
+// ─── __dirname for ES Modules ─────────────────────────────────────────────────
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Path to the built React frontend (client/dist)
+const CLIENT_DIST = path.join(__dirname, '..', 'client', 'dist');
 
 // Routes
 import authRoutes from './src/routes/auth.routes.js';
@@ -28,17 +38,24 @@ app.use(helmet());
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      // Allow mobile apps (no origin header), local dev, or matching CLIENT_URL
+      if (!origin || origin.includes('localhost') || origin.includes('127.0.0.1') || origin.includes('exp://') || (process.env.CLIENT_URL && origin.includes(process.env.CLIENT_URL))) {
+        callback(null, true);
+      } else {
+        callback(null, true); // Permissive for mobile API clients
+      }
+    },
     credentials: true, // Allow cookies
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   })
 );
 
-// Global rate limiter (100 req / 15min per IP)
+
 const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 500,
+  windowMs: 5 * 60 * 1000,
+  max: 3000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { status: 'fail', message: 'Too many requests from this IP, try again later.' },
@@ -70,12 +87,31 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// ─── 404 Handler ──────────────────────────────────────────────────────────────
-app.use((req, res) => {
-  res.status(404).json({
-    status: 'fail',
-    message: `Route ${req.originalUrl} not found on this server.`,
-  });
+// ─── Serve React Frontend (dist) ─────────────────────────────────────────────
+// Serves JS, CSS, images from the built client with long-term caching
+app.use(express.static(CLIENT_DIST, {
+  maxAge: '1y',
+  setHeaders: (res, filePath) => {
+    // Never cache index.html so updates are visible immediately
+    if (filePath.endsWith('.html')) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  },
+}));
+
+// ─── SPA Catch-All (Express 5) ────────────────────────────────────────────────
+// Any non-API route returns index.html so React Router handles navigation
+app.get('/{*path}', (req, res) => {
+  const indexFile = path.join(CLIENT_DIST, 'index.html');
+
+  // Safety: if dist isn't built yet, return a helpful message
+  if (!fs.existsSync(indexFile)) {
+    return res.status(503).send(
+      '⚠️  Frontend not built. Run <code>npm run build</code> inside the <code>client</code> folder first.'
+    );
+  }
+
+  res.sendFile(indexFile);
 });
 
 // ─── Global Error Handler ─────────────────────────────────────────────────────

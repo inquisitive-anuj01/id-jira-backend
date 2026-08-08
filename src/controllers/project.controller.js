@@ -1,5 +1,6 @@
 import Project from '../models/Project.js';
 import Task from '../models/Task.js';
+import User from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/AppError.js';
 import { logActivity } from '../utils/activityLogger.js';
@@ -9,9 +10,27 @@ export const getProjects = asyncHandler(async (req, res, next) => {
   const { workspaceId } = req.query;
   if (!workspaceId) return next(new AppError('workspaceId query param is required.', 400));
 
-  const projects = await Project.find({ workspaceId })
+  const userId = req.user._id;
+  const role = req.user.role;
+
+  let filter = { workspaceId };
+
+  // Employees only see projects where visibleTo is empty OR contains their _id
+  if (role === 'employee') {
+    filter = {
+      workspaceId,
+      $or: [
+        { visibleTo: { $size: 0 } },
+        { visibleTo: { $exists: false } },
+        { visibleTo: userId },
+      ],
+    };
+  }
+
+  const projects = await Project.find(filter)
     .populate('createdBy', 'name avatarUrl')
     .populate('members', 'name email avatarUrl')
+    .populate('visibleTo', 'name email avatarUrl')
     .sort({ createdAt: -1 });
 
   res.status(200).json({ status: 'success', results: projects.length, data: { projects } });
@@ -34,6 +53,7 @@ export const createProject = asyncHandler(async (req, res, next) => {
     members: members || [req.user._id],
     createdBy: req.user._id,
     columnOrder: ['backlog', 'todo', 'in_progress', 'in_review', 'done'],
+    visibleTo: [], // empty = visible to all by default
   });
 
   await logActivity({
@@ -50,7 +70,8 @@ export const createProject = asyncHandler(async (req, res, next) => {
 export const getProject = asyncHandler(async (req, res, next) => {
   const project = await Project.findById(req.params.id)
     .populate('createdBy', 'name avatarUrl')
-    .populate('members', 'name email avatarUrl');
+    .populate('members', 'name email avatarUrl')
+    .populate('visibleTo', 'name email avatarUrl');
 
   if (!project) return next(new AppError('Project not found.', 404));
 
@@ -91,6 +112,35 @@ export const updateProject = asyncHandler(async (req, res, next) => {
   await project.save();
 
   res.status(200).json({ status: 'success', data: { project } });
+});
+
+// PATCH /api/projects/:id/visibility — admin/manager only
+export const updateVisibility = asyncHandler(async (req, res, next) => {
+  const { visibleTo } = req.body; // array of user IDs (empty = visible to all)
+
+  const project = await Project.findById(req.params.id);
+  if (!project) return next(new AppError('Project not found.', 404));
+
+  project.visibleTo = Array.isArray(visibleTo) ? visibleTo : [];
+  await project.save();
+
+  const populated = await Project.findById(project._id)
+    .populate('visibleTo', 'name email avatarUrl');
+
+  await logActivity({
+    workspaceId: project.workspaceId,
+    actorId: req.user._id,
+    action: visibleTo.length === 0
+      ? `set project "${project.name}" visible to everyone`
+      : `updated project "${project.name}" visibility to ${visibleTo.length} member(s)`,
+    metadata: { projectId: project._id },
+    notifyUserIds: visibleTo,
+    notificationType: 'member_added',
+    notificationMessage: `${req.user.name} added you to project "${project.name}"`,
+    notificationLink: `/projects/${project._id}`,
+  });
+
+  res.status(200).json({ status: 'success', data: { project: populated } });
 });
 
 // DELETE /api/projects/:id
@@ -182,4 +232,3 @@ export const reorderStatuses = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({ status: 'success', data: { project } });
 });
-

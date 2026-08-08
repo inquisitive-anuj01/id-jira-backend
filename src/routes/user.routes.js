@@ -6,6 +6,7 @@ import {
   getUser,
   updateUser,
   deactivateUser,
+  savePushToken,
 } from '../controllers/user.controller.js';
 import { protect } from '../middlewares/auth.js';
 
@@ -16,6 +17,7 @@ router.use(protect);
 // /me routes must come before /:id
 router.get('/me', getMe);
 router.patch('/me', updateMe);
+router.post('/push-token', savePushToken);
 
 router.get('/', getUsers);
 router.get('/:id', getUser);

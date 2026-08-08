@@ -48,6 +48,13 @@ const projectSchema = new mongoose.Schema(
       ref: 'User',
       required: true,
     },
+    // Visibility: empty = visible to all; non-empty = only these users can see it
+    visibleTo: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
     // Project-specific custom statuses (beyond the 5 defaults)
     customStatuses: {
       type: [customStatusSchema],

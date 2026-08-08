@@ -91,3 +91,13 @@ export const deactivateUser = asyncHandler(async (req, res, next) => {
 
   res.status(200).json({ status: 'success', message: `User ${user.name} has been deactivated.` });
 });
+
+// POST /api/users/push-token
+export const savePushToken = asyncHandler(async (req, res, next) => {
+  const { pushToken } = req.body;
+  if (!pushToken) return next(new AppError('pushToken is required.', 400));
+
+  await User.findByIdAndUpdate(req.user._id, { pushToken });
+
+  res.status(200).json({ status: 'success', message: 'Push token saved.' });
+});

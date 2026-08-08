@@ -6,8 +6,8 @@ import rateLimit from 'express-rate-limit';
 const router = express.Router();
 
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
+  windowMs: 5 * 60 * 1000,
+  max: 3000,
   message: { status: 'fail', message: 'Too many requests, please try again after 15 minutes.' },
   standardHeaders: true,
   legacyHeaders: false,

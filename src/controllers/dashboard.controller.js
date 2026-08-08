@@ -11,7 +11,29 @@ export const getDashboard = asyncHandler(async (req, res, next) => {
   if (!workspaceId) return next(new AppError('workspaceId query param is required.', 400));
 
   const userId = req.user._id;
+  const role = req.user.role;
+  const isEmployee = role === 'employee';
   const now = new Date();
+
+  // Task filter: employees see only their own tasks
+  const taskFilter = isEmployee
+    ? { workspaceId, $or: [{ assigneeId: userId }, { createdBy: userId }] }
+    : { workspaceId };
+
+  // Project filter: employees only see projects where visibleTo is empty or includes them
+  const projectFilter = isEmployee
+    ? {
+        workspaceId,
+        $or: [
+          { visibleTo: { $size: 0 } },
+          { visibleTo: { $exists: false } },
+          { visibleTo: userId },
+        ],
+      }
+    : { workspaceId };
+
+  // Member filter: always all active workspace members
+  const memberFilter = { workspaceId, isActive: true };
 
   const [
     totalTasks,
@@ -21,34 +43,42 @@ export const getDashboard = asyncHandler(async (req, res, next) => {
     incompleteTasks,
     recentTasks,
     projects,
+    totalProjects,
     members,
+    totalMembers,
     recentActivity,
   ] = await Promise.all([
-    // Total tasks in workspace
-    Task.countDocuments({ workspaceId }),
-    // Tasks assigned to me
-    Task.countDocuments({ workspaceId, assigneeId: userId }),
-    // Tasks completed
-    Task.countDocuments({ workspaceId, status: 'done' }),
+    // Total tasks
+    Task.countDocuments(taskFilter),
+    // In-Progress tasks (replaces "assigned" for employees)
+    isEmployee
+      ? Task.countDocuments({ ...taskFilter, status: 'in_progress' })
+      : Task.countDocuments({ workspaceId, assigneeId: userId }),
+    // Completed tasks
+    Task.countDocuments({ ...taskFilter, status: 'done' }),
     // Overdue tasks (past due, not done)
-    Task.countDocuments({ workspaceId, dueDate: { $lt: now }, status: { $ne: 'done' } }),
+    Task.countDocuments({ ...taskFilter, dueDate: { $lt: now }, status: { $ne: 'done' } }),
     // Incomplete tasks (not done)
-    Task.countDocuments({ workspaceId, status: { $ne: 'done' } }),
+    Task.countDocuments({ ...taskFilter, status: { $ne: 'done' } }),
     // 5 most recent tasks
-    Task.find({ workspaceId })
+    Task.find(taskFilter)
       .populate('assigneeId', 'name avatarUrl')
       .populate('projectId', 'name color icon')
       .sort({ createdAt: -1 })
       .limit(5),
-    // All projects
-    Project.find({ workspaceId })
+    // Projects (visibility-filtered), last 8 for display
+    Project.find(projectFilter)
       .populate('createdBy', 'name avatarUrl')
+      .populate('visibleTo', 'name avatarUrl')
       .sort({ createdAt: -1 })
       .limit(8),
-    // Workspace members
-    User.find({ workspaceId, isActive: true })
-      .select('name email avatarUrl role')
-      .limit(10),
+    // Total project count (respecting visibility)
+    Project.countDocuments(projectFilter),
+    // All workspace members (no limit — for accurate count & display)
+    User.find(memberFilter)
+      .select('name email avatarUrl role'),
+    // Total member count
+    User.countDocuments(memberFilter),
     // Recent activity
     ActivityLog.find({ workspaceId })
       .populate('actorId', 'name avatarUrl')
@@ -65,10 +95,13 @@ export const getDashboard = asyncHandler(async (req, res, next) => {
         completedTasks,
         overdueTasks,
         incompleteTasks,
+        isEmployee, // hint for frontend labels
       },
       recentTasks,
       projects,
+      totalProjects,   // true total (admin = all, employee = permitted)
       members,
+      totalMembers,    // true total active workspace members
       recentActivity,
     },
   });
