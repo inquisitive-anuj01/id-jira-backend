@@ -74,6 +74,14 @@ const taskSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    isArchived: {
+      type: Boolean,
+      default: false,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { timestamps: true }
 );
@@ -82,6 +90,8 @@ const taskSchema = new mongoose.Schema(
 taskSchema.index({ projectId: 1, status: 1 });
 taskSchema.index({ workspaceId: 1, assigneeId: 1 });
 taskSchema.index({ dueDate: 1 });
+taskSchema.index({ workspaceId: 1, isArchived: 1 });
+taskSchema.index({ projectId: 1, isArchived: 1, status: 1, updatedAt: 1 });
 
 const Task = mongoose.model('Task', taskSchema);
 export default Task;

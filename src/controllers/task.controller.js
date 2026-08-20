@@ -9,7 +9,7 @@ import { logActivity } from '../utils/activityLogger.js';
 export const getTasks = asyncHandler(async (req, res, next) => {
   const { projectId, workspaceId, assigneeId, status, priority, dueDate, myTasks } = req.query;
 
-  const filter = {};
+  const filter = { isArchived: { $ne: true } };
   if (projectId) filter.projectId = projectId;
   if (workspaceId) filter.workspaceId = workspaceId;
   if (assigneeId) filter.assigneeId = assigneeId;
@@ -291,5 +291,59 @@ export const getTaskActivity = asyncHandler(async (req, res, next) => {
     .limit(20);
 
   res.status(200).json({ status: 'success', data: { logs } });
+});
+
+// GET /api/tasks/archived?workspaceId=
+export const getArchivedTasks = asyncHandler(async (req, res, next) => {
+  const { workspaceId, projectId } = req.query;
+  if (!workspaceId) return next(new AppError('workspaceId query param is required.', 400));
+
+  // Auto-archive tasks: status 'done', older than 30 days, not yet archived
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  await Task.updateMany(
+    {
+      workspaceId,
+      status: 'done',
+      updatedAt: { $lt: thirtyDaysAgo },
+      isArchived: { $ne: true }
+    },
+    {
+      $set: { isArchived: true, archivedAt: new Date() }
+    }
+  );
+
+  const filter = { workspaceId, isArchived: true };
+  if (projectId) filter.projectId = projectId;
+
+  const tasks = await Task.find(filter)
+    .populate('assigneeId', 'name email avatarUrl')
+    .populate('projectId', 'name color icon')
+    .sort({ archivedAt: -1, updatedAt: -1 });
+
+  res.status(200).json({ status: 'success', data: { tasks } });
+});
+
+// PATCH /api/tasks/:id/unarchive
+export const unarchiveTask = asyncHandler(async (req, res, next) => {
+  const task = await Task.findById(req.params.id);
+  if (!task) return next(new AppError('Task not found.', 404));
+
+  task.isArchived = false;
+  task.archivedAt = null;
+  task.status = 'todo'; // Restore to active workflow
+  await task.save();
+
+  await logActivity({
+    taskId: task._id,
+    workspaceId: task.workspaceId,
+    actorId: req.user._id,
+    action: `unarchived task "${task.title}"`,
+    metadata: { status: task.status },
+    notificationLink: `/tasks/${task._id}`,
+  });
+
+  res.status(200).json({ status: 'success', data: { task } });
 });
 
