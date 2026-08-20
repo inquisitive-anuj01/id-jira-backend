@@ -82,6 +82,10 @@ const taskSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    wasUnarchived: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

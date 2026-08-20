@@ -347,8 +347,27 @@ export const unarchiveTask = asyncHandler(async (req, res, next) => {
   const task = await Task.findById(req.params.id);
   if (!task) return next(new AppError('Task not found.', 404));
 
+  const isAdminOrManager = req.user.role === 'admin' || req.user.role === 'manager';
+  const isCreator = task.createdBy.toString() === req.user._id.toString();
+  const isAssignee = task.assigneeId?.toString() === req.user._id.toString();
+
+  // For non-admin/manager roles, check workspace-level edit_task permission
+  if (!isAdminOrManager && !isCreator && !isAssignee) {
+    const workspaceId = task.workspaceId || req.body.workspaceId || req.query.workspaceId;
+    const workspace = workspaceId ? await Workspace.findById(workspaceId) : null;
+    const member = workspace?.members.find(
+      (m) => m.userId.toString() === req.user._id.toString()
+    );
+    const hasEditPermission = member?.permissions?.includes('edit_task');
+
+    if (!hasEditPermission) {
+      return next(new AppError('You do not have permission to edit this task.', 403));
+    }
+  }
+
   task.isArchived = false;
   task.archivedAt = null;
+  task.wasUnarchived = true; // Mark as unarchived
   task.status = 'todo'; // Restore to active workflow
   await task.save();
 
@@ -392,8 +411,27 @@ export const archiveTask = asyncHandler(async (req, res, next) => {
   const task = await Task.findById(req.params.id);
   if (!task) return next(new AppError('Task not found.', 404));
 
+  const isAdminOrManager = req.user.role === 'admin' || req.user.role === 'manager';
+  const isCreator = task.createdBy.toString() === req.user._id.toString();
+  const isAssignee = task.assigneeId?.toString() === req.user._id.toString();
+
+  // For non-admin/manager roles, check workspace-level edit_task permission
+  if (!isAdminOrManager && !isCreator && !isAssignee) {
+    const workspaceId = task.workspaceId || req.body.workspaceId || req.query.workspaceId;
+    const workspace = workspaceId ? await Workspace.findById(workspaceId) : null;
+    const member = workspace?.members.find(
+      (m) => m.userId.toString() === req.user._id.toString()
+    );
+    const hasEditPermission = member?.permissions?.includes('edit_task');
+
+    if (!hasEditPermission) {
+      return next(new AppError('You do not have permission to edit this task.', 403));
+    }
+  }
+
   task.isArchived = true;
   task.archivedAt = new Date();
+  task.wasUnarchived = false; // Reset the flag
   if (task.status !== 'done') {
     task.status = 'done'; // force status to done when archiving
   }
