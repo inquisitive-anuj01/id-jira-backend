@@ -9,6 +9,23 @@ import { logActivity } from '../utils/activityLogger.js';
 export const getTasks = asyncHandler(async (req, res, next) => {
   const { projectId, workspaceId, assigneeId, status, priority, dueDate, myTasks } = req.query;
 
+  // Auto-archive tasks when loading the Kanban board or task list
+  if (workspaceId) {
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    const archiveFilter = {
+      workspaceId,
+      status: 'done',
+      updatedAt: { $lt: thirtyDaysAgo },
+      isArchived: { $ne: true }
+    };
+    if (projectId) archiveFilter.projectId = projectId;
+    
+    await Task.updateMany(archiveFilter, {
+      $set: { isArchived: true, archivedAt: new Date() }
+    });
+  }
+
   const filter = { isArchived: { $ne: true } };
   if (projectId) filter.projectId = projectId;
   if (workspaceId) filter.workspaceId = workspaceId;
@@ -340,6 +357,53 @@ export const unarchiveTask = asyncHandler(async (req, res, next) => {
     workspaceId: task.workspaceId,
     actorId: req.user._id,
     action: `unarchived task "${task.title}"`,
+    metadata: { status: task.status },
+    notificationLink: `/tasks/${task._id}`,
+  });
+
+  res.status(200).json({ status: 'success', data: { task } });
+});
+
+// POST /api/tasks/auto-archive
+export const autoArchiveProjectTasks = asyncHandler(async (req, res, next) => {
+  const { workspaceId, projectId } = req.body;
+  if (!workspaceId) return next(new AppError('workspaceId is required.', 400));
+
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+  const filter = {
+    workspaceId,
+    status: 'done',
+    updatedAt: { $lt: thirtyDaysAgo },
+    isArchived: { $ne: true }
+  };
+  if (projectId) filter.projectId = projectId;
+
+  const result = await Task.updateMany(filter, {
+    $set: { isArchived: true, archivedAt: new Date() }
+  });
+
+  res.status(200).json({ status: 'success', message: `${result.modifiedCount} tasks archived.` });
+});
+
+// PATCH /api/tasks/:id/archive
+export const archiveTask = asyncHandler(async (req, res, next) => {
+  const task = await Task.findById(req.params.id);
+  if (!task) return next(new AppError('Task not found.', 404));
+
+  task.isArchived = true;
+  task.archivedAt = new Date();
+  if (task.status !== 'done') {
+    task.status = 'done'; // force status to done when archiving
+  }
+  await task.save();
+
+  await logActivity({
+    taskId: task._id,
+    workspaceId: task.workspaceId,
+    actorId: req.user._id,
+    action: `archived task "${task.title}"`,
     metadata: { status: task.status },
     notificationLink: `/tasks/${task._id}`,
   });
